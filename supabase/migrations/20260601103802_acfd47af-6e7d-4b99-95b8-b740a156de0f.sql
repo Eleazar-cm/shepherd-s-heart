@@ -1,0 +1,1 @@
+ALTER TABLE public.event_attendance ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'present';

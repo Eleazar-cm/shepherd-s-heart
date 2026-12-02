@@ -1,0 +1,4 @@
+project_id = "oopgpmchyxeiwlztnkyv"
+
+[functions.run-reminders]
+verify_jwt = false
