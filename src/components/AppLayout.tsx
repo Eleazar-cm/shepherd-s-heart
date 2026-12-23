@@ -3,6 +3,8 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "./AppSidebar";
 import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
+import { InstallAppButton } from "./InstallApp";
+import { OfflineBanner } from "./OfflineBanner";
 import { useAuth } from "@/hooks/useAuth";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -29,6 +31,7 @@ export default function AppLayout() {
           <header className="h-14 flex items-center gap-2 border-b border-border/60 bg-background/60 backdrop-blur px-4 sticky top-0 z-10 print:hidden">
             <SidebarTrigger />
             <div className="flex-1" />
+            <InstallAppButton />
             <ThemeToggle />
             <NotificationBell />
             <DropdownMenu>
@@ -49,6 +52,7 @@ export default function AppLayout() {
               </DropdownMenuContent>
             </DropdownMenu>
           </header>
+          <OfflineBanner />
           <main className="flex-1 p-6 md:p-8">
             <Outlet />
           </main>
