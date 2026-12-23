@@ -31,3 +31,5 @@ server/uploads/*
 
 .env
 .env.*
+!server/.env.example
+*.tsbuildinfo
