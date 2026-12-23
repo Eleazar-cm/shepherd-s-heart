@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offline — CBC Akotolante</title>
+    <meta name="theme-color" content="#2C257E" />
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: linear-gradient(180deg, #faf7f5, #eeecf7);
+        color: #1f1b4d;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main {
+        max-width: 360px;
+        text-align: center;
+        background: #ffffff;
+        border: 1px solid #e6e1f0;
+        border-radius: 16px;
+        padding: 28px 24px;
+        box-shadow: 0 12px 40px -14px rgba(35, 27, 105, 0.28);
+      }
+      img { width: 72px; height: 72px; border-radius: 50%; }
+      h1 { font-size: 22px; margin: 16px 0 8px; }
+      p { margin: 0 0 20px; line-height: 1.5; color: #55506e; font-size: 15px; }
+      button {
+        width: 100%;
+        border: 0;
+        border-radius: 10px;
+        padding: 12px 16px;
+        font-size: 15px;
+        font-weight: 600;
+        color: #faf7f5;
+        background: #2c257e;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/icon-192.png" alt="Calvary Baptist Church - Akotolante" />
+      <h1>You are offline</h1>
+      <p>Calvary Baptist Church - Akotolante needs an internet connection for this page. Check your connection and try again.</p>
+      <button type="button" onclick="window.location.reload()">Try again</button>
+    </main>
+  </body>
+</html>

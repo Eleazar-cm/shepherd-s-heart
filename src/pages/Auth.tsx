@@ -3,6 +3,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { z } from "zod";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { OfflineBanner } from "@/components/OfflineBanner";
 import { useAuth } from "@/hooks/useAuth";
 import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -48,7 +49,13 @@ export default function Auth() {
         navigate("/", { replace: true });
       }
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Invalid username or PIN");
+      if (err instanceof ApiError) {
+        toast.error(err.message);
+      } else if (!navigator.onLine) {
+        toast.error("You are offline. Connect to the internet to sign in.");
+      } else {
+        toast.error("Cannot reach the server. Check your connection and try again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -60,6 +67,7 @@ export default function Auth() {
         <ThemeToggle />
       </div>
       <div className="w-full max-w-md">
+        <OfflineBanner className="mb-4 rounded-lg border border-accent/30" />
         <Link to="/" className="flex flex-col items-center justify-center gap-3 mb-6">
           <Logo className="h-16 w-16" />
           <div className="text-center">
