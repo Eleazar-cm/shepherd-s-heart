@@ -30,7 +30,8 @@ export function createApp() {
   // (viewing the app from a phone/tablet on the same network) can be allowed at once.
   const allowedOrigins = env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
   app.use(cors({ origin: allowedOrigins, credentials: true }));
-  app.use(express.json());
+  // Member bulk import sends up to 1000 rows in one JSON body, so allow 1 MB.
+  app.use(express.json({ limit: "1mb" }));
   if (process.env.NODE_ENV !== "test") app.use(morgan("dev"));
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
