@@ -5,6 +5,7 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { requireCheck } from "../middleware/requireRole.js";
 import { attachScope } from "../middleware/attachScope.js";
 import { canManageMembership } from "../services/roles.service.js";
+import { importMembers } from "../services/memberImport.service.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 
 export const membersRouter = Router();
@@ -76,6 +77,22 @@ membersRouter.get(
     }
 
     res.json({ members: canSeeFullRecord ? members : members.map(toDirectoryShape) });
+  }),
+);
+
+const importSchema = z.object({
+  members: z.array(z.record(z.unknown())).min(1, "No rows to upload").max(1000, "Upload 1000 members or fewer at a time"),
+});
+
+membersRouter.post(
+  "/import",
+  requireAuth,
+  requireCheck(canManageMembership),
+  asyncHandler(async (req, res) => {
+    const parsed = importSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid request" });
+    const result = await importMembers(parsed.data.members);
+    res.json(result);
   }),
 );
 
