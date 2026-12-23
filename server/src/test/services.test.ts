@@ -9,7 +9,7 @@ const app = createApp();
 
 async function createAdmin(username: string) {
   const pinHash = await bcrypt.hash("1234", 10);
-  const profile = await Profile.create({ username, pinHash, pinPlaintext: "1234", displayName: username });
+  const profile = await Profile.create({ username, pinHash, displayName: username });
   await UserRole.create({ userId: profile._id, role: "admin" });
   const login = await request(app).post("/api/auth/login").send({ username, pin: "1234" });
   return login.body.token as string;
@@ -51,7 +51,7 @@ describe("service schedules", () => {
 
   it("rejects non-admin writes", async () => {
     const pinHash = await bcrypt.hash("1234", 10);
-    await Profile.create({ username: "plainservice", pinHash, pinPlaintext: "1234", displayName: "x" });
+    await Profile.create({ username: "plainservice", pinHash, displayName: "x" });
     const login = await request(app).post("/api/auth/login").send({ username: "plainservice", pin: "1234" });
 
     const res = await request(app)
