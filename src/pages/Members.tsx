@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Search, Pencil, Trash2, Eye, Users, UserCheck, UserPlus, User, Mail, Phone, MapPin, Camera, Calendar as CalendarIcon, Printer } from "lucide-react";
+import { Search, Pencil, Trash2, Eye, Users, UserCheck, UserPlus, User, Mail, Phone, MapPin, Camera, Calendar as CalendarIcon, Printer, Upload } from "lucide-react";
 import { z } from "zod";
 import { api, ApiError, resolveUploadUrl } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -16,6 +16,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import MembersImportDialog from "@/components/MembersImportDialog";
 import { toast } from "sonner";
 
 const FAMILIES = ["SHALOM", "JIREH", "MYSTERIO", "RAPHA"] as const;
@@ -88,6 +89,7 @@ export default function Members() {
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const uploadPhoto = async (file: File) => {
@@ -420,11 +422,20 @@ export default function Members() {
               </Select>
             </>
           )}
+          {isStaff && (
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <Upload className="h-4 w-4 mr-1" /> Upload Members
+            </Button>
+          )}
           <Button variant="outline" onClick={printMembers}>
             <Printer className="h-4 w-4 mr-1" /> Print
           </Button>
         </CardContent>
       </Card>
+
+      {isStaff && (
+        <MembersImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={load} />
+      )}
 
       <div className="hidden print:block text-center mb-3">
         <div className="font-display text-2xl font-bold">
