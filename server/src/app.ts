@@ -11,7 +11,7 @@ import { financeRouter } from "./routes/finance.routes.js";
 import { liturgyRouter } from "./routes/liturgy.routes.js";
 import { notificationsRouter } from "./routes/notifications.routes.js";
 import { adminRouter } from "./routes/admin.routes.js";
-import { uploadsRouter, THEME_IMAGES_DIR } from "./routes/uploads.routes.js";
+import { uploadsRouter, serveThemeImage } from "./routes/uploads.routes.js";
 import { sermonMaterialsRouter } from "./routes/sermonMaterials.routes.js";
 import { mediaDocumentsRouter } from "./routes/mediaDocuments.routes.js";
 import { emailRouter } from "./routes/email.routes.js";
@@ -48,7 +48,7 @@ export function createApp() {
   app.use("/api/email", emailRouter);
   app.use("/api/sms", smsRouter);
   app.use("/api/services", servicesRouter);
-  app.use("/uploads/theme-images", express.static(THEME_IMAGES_DIR));
+  app.get("/uploads/theme-images/:filename", serveThemeImage);
 
   app.use((_req, res) => res.status(404).json({ error: "Not found" }));
   app.use(errorHandler);
