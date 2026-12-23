@@ -3,7 +3,6 @@ import { Schema, model, Types } from "mongoose";
 export interface IProfile {
   username: string;
   pinHash: string;
-  pinPlaintext: string;
   displayName: string | null;
   avatarUrl: string | null;
   phone: string | null;
@@ -14,7 +13,6 @@ const profileSchema = new Schema<IProfile>(
   {
     username: { type: String, required: true, unique: true, lowercase: true, trim: true },
     pinHash: { type: String, required: true },
-    pinPlaintext: { type: String, required: true },
     displayName: { type: String, default: null },
     avatarUrl: { type: String, default: null },
     phone: { type: String, default: null },
