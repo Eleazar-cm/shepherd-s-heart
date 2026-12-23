@@ -46,14 +46,6 @@ adminRouter.get(
   }),
 );
 
-adminRouter.get(
-  "/users/pins",
-  asyncHandler(async (_req, res) => {
-    const profiles = await Profile.find().select("_id pinPlaintext");
-    res.json({ pins: profiles.map((p) => ({ id: p._id.toString(), pin: p.pinPlaintext })) });
-  }),
-);
-
 const createUserSchema = z.object({
   username: z
     .string()
@@ -86,7 +78,7 @@ adminRouter.post(
 
     const pinHash = await bcrypt.hash(pin, 10);
     const profile = await Profile.create({
-      username, pinHash, pinPlaintext: pin, displayName: displayName || username,
+      username, pinHash, displayName: displayName || username,
       ...(memberId ? { memberId } : {}),
     });
     if (role) {
@@ -133,7 +125,7 @@ adminRouter.post(
     const pinHash = await bcrypt.hash(parsed.data.pin, 10);
     const profile = await Profile.findByIdAndUpdate(
       req.params.id,
-      { pinHash, pinPlaintext: parsed.data.pin },
+      { pinHash },
       { new: true },
     );
     if (!profile) return res.status(404).json({ error: "User not found" });

@@ -14,7 +14,7 @@ const app = createApp();
 
 async function createUser(username: string, role?: Role) {
   const pinHash = await bcrypt.hash("1234", 10);
-  const profile = await Profile.create({ username, pinHash, pinPlaintext: "1234", displayName: username });
+  const profile = await Profile.create({ username, pinHash, displayName: username });
   if (role) await UserRole.create({ userId: profile._id, role });
   const login = await request(app).post("/api/auth/login").send({ username, pin: "1234" });
   return { profile, token: login.body.token as string };

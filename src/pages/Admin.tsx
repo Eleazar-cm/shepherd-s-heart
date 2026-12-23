@@ -104,8 +104,6 @@ export default function Admin() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") ?? "roles";
   const [users, setUsers] = useState<UserRow[]>([]);
-  const [pins, setPins] = useState<Record<string, string | null>>({});
-  const [showPins, setShowPins] = useState(false);
   const [auxSecs, setAuxSecs] = useState<AuxSec[]>([]);
   const [familyHeads, setFamilyHeads] = useState<FamilyHeadRow[]>([]);
   const [guestSermons, setGuestSermons] = useState<Sermon[]>([]);
@@ -236,12 +234,6 @@ export default function Admin() {
       setFamilyHeads(headRows);
       setGuestSermons(schedule.filter((s) => s.isGuest));
       setMembers(members);
-      try {
-        const { pins: pinRows } = await api.get<{ pins: { id: string; pin: string | null }[] }>("/admin/users/pins");
-        const m: Record<string, string | null> = {};
-        pinRows.forEach((p) => { m[p.id] = p.pin; });
-        setPins(m);
-      } catch { /* ignore */ }
     } catch (e) {
       toast({ title: "Failed to load", description: e instanceof ApiError ? e.message : undefined, variant: "destructive" });
     }
@@ -332,9 +324,6 @@ export default function Admin() {
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <CardTitle>Users ({users.length})</CardTitle>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => setShowPins((s) => !s)}>
-                  {showPins ? "Hide PINs" : "Show PINs"}
-                </Button>
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <UserPlus className="h-4 w-4 mr-1" />Create account
                 </Button>
@@ -353,9 +342,6 @@ export default function Admin() {
                             {u.roles.map((r) => (
                               <Badge key={r} variant="secondary" className="text-[10px]">{roleLabel(r)}</Badge>
                             ))}
-                            <span className="text-[10px] text-muted-foreground ml-2">
-                              PIN: <span className="font-mono">{showPins ? (pins[u.id] ?? "—") : "••••"}</span>
-                            </span>
                           </div>
                         </div>
 

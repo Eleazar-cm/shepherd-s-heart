@@ -12,7 +12,7 @@ import { runReminders } from "../services/reminders.service.js";
 describe("runReminders", () => {
   it("detects a birthday today and an event in the next 24h, and dedupes on a second run", async () => {
     const pinHash = await bcrypt.hash("1234", 10);
-    const admin = await Profile.create({ username: "reminderadmin", pinHash, pinPlaintext: "1234", displayName: "Admin" });
+    const admin = await Profile.create({ username: "reminderadmin", pinHash, displayName: "Admin" });
     await UserRole.create({ userId: admin._id, role: "admin" });
 
     const today = new Date();
@@ -50,7 +50,7 @@ describe("runReminders", () => {
 
   it("does not notify finance/aux_secretary/guest_preacher-only users", async () => {
     const pinHash = await bcrypt.hash("1234", 10);
-    const finance = await Profile.create({ username: "financeonly", pinHash, pinPlaintext: "1234", displayName: "Finance" });
+    const finance = await Profile.create({ username: "financeonly", pinHash, displayName: "Finance" });
     await UserRole.create({ userId: finance._id, role: "finance" });
 
     const today = new Date();
@@ -72,7 +72,7 @@ describe("runReminders", () => {
 
   it("reminds the leader/preacher the day before their scheduled service, and dedupes on a second run", async () => {
     const pinHash = await bcrypt.hash("1234", 10);
-    const leaderProfile = await Profile.create({ username: "remindleader", pinHash, pinPlaintext: "1234", displayName: "Remind Leader" });
+    const leaderProfile = await Profile.create({ username: "remindleader", pinHash, displayName: "Remind Leader" });
 
     const leaderMember = await Member.create({
       firstName: "Remind", lastName: "Leader", family: "SHALOM", status: "Active", ageGroup: "adult",

@@ -9,7 +9,7 @@ const app = createApp();
 
 async function createUser(username: string, role?: Role) {
   const pinHash = await bcrypt.hash("1234", 10);
-  const profile = await Profile.create({ username, pinHash, pinPlaintext: "1234", displayName: username });
+  const profile = await Profile.create({ username, pinHash, displayName: username });
   if (role) await UserRole.create({ userId: profile._id, role });
   const login = await request(app).post("/api/auth/login").send({ username, pin: "1234" });
   return { profile, token: login.body.token as string };
@@ -387,7 +387,7 @@ describe("notifications", () => {
 describe("admin routes", () => {
   beforeEach(async () => {});
 
-  it("lets admin create a user and list pins, non-admin is forbidden", async () => {
+  it("lets admin create a user, pins endpoint is gone, non-admin is forbidden", async () => {
     const { token: adminToken } = await createUser("superadmin", "admin");
     const { token: memberToken } = await createUser("plainuser");
 
@@ -398,8 +398,7 @@ describe("admin routes", () => {
     expect(create.status).toBe(201);
 
     const pins = await request(app).get("/api/admin/users/pins").set("Authorization", `Bearer ${adminToken}`);
-    expect(pins.status).toBe(200);
-    expect(pins.body.pins.some((p: { pin: string }) => p.pin === "5555")).toBe(true);
+    expect(pins.status).toBe(404);
 
     const forbidden = await request(app).get("/api/admin/users").set("Authorization", `Bearer ${memberToken}`);
     expect(forbidden.status).toBe(403);

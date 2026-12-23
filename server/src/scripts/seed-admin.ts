@@ -24,11 +24,10 @@ async function main() {
   const pinHash = await bcrypt.hash(pin, 10);
 
   if (!profile) {
-    profile = await Profile.create({ username, pinHash, pinPlaintext: pin, displayName });
+    profile = await Profile.create({ username, pinHash, displayName });
     console.log(`Created profile for "${username}".`);
   } else {
     profile.pinHash = pinHash;
-    profile.pinPlaintext = pin;
     await profile.save();
     console.log(`Profile "${username}" already existed — updated its PIN.`);
   }
