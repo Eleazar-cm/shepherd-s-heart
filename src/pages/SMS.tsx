@@ -44,6 +44,7 @@ type SmsItem = {
   audience: string;
   sandbox: boolean;
   errorMessage: string | null;
+  failedNumbers?: string[];
   createdAt: string;
 };
 
@@ -633,6 +634,11 @@ export default function SMS() {
                 </div>
                 {h.errorMessage && (
                   <div className="text-xs text-rose-600">{h.errorMessage}</div>
+                )}
+                {(h.status === "failed" || h.status === "partial") && (h.failedNumbers?.length ?? 0) > 0 && (
+                  <div className="text-xs text-rose-600">
+                    Failed numbers: {h.failedNumbers!.join(", ")}
+                  </div>
                 )}
               </div>
             ))}
