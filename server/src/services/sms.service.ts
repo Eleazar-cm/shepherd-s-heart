@@ -59,6 +59,9 @@ export async function fetchArkeselBalance(): Promise<number | null> {
 export interface SendSmsResult {
   ok: boolean;
   providerBatchId: string | null;
+  acceptedCount: number | null;
+  rejectedCount: number;
+  rejectedNumbers: string[];
   errorMessage: string | null;
 }
 
@@ -88,27 +91,54 @@ export async function sendArkeselSms(recipients: string[], message: string): Pro
     const body = (await res.json().catch(() => null)) as {
       status?: string;
       message?: string;
-      data?: Array<{ id?: string }> | { id?: string };
+      data?: Array<{ id?: string; recipient?: string }> | { id?: string };
     } | null;
 
     if (!res.ok || body?.status !== "success") {
       return {
         ok: false,
         providerBatchId: null,
+        acceptedCount: null,
+        rejectedCount: 0,
+        rejectedNumbers: [],
         errorMessage: body?.message || `Arkesel API error (HTTP ${res.status})`,
       };
     }
 
-    const batchId = Array.isArray(body.data) ? (body.data[0]?.id ?? null) : (body.data?.id ?? null);
+    // Arkesel returns one data entry per recipient when it gives recipient details.
+    // Entries without an id were rejected by the gateway and are not sent.
+    let batchId: string | null = null;
+    let acceptedCount: number | null = null;
+    let rejectedNumbers: string[] = [];
+    if (Array.isArray(body.data)) {
+      const entries = body.data;
+      const withId = entries.filter((e) => typeof e?.id === "string" && e.id.length > 0);
+      batchId = withId[0]?.id ?? null;
+      const hasRecipientDetails = entries.some((e) => typeof e?.recipient === "string");
+      if (hasRecipientDetails) {
+        acceptedCount = withId.length;
+        rejectedNumbers = entries
+          .filter((e) => !(typeof e?.id === "string" && e.id.length > 0))
+          .map((e) => (typeof e?.recipient === "string" ? e.recipient : "unknown"));
+      }
+    } else {
+      batchId = body.data?.id ?? null;
+    }
     return {
       ok: true,
       providerBatchId: batchId,
+      acceptedCount,
+      rejectedCount: rejectedNumbers.length,
+      rejectedNumbers,
       errorMessage: null,
     };
   } catch (err) {
     return {
       ok: false,
       providerBatchId: null,
+      acceptedCount: null,
+      rejectedCount: 0,
+      rejectedNumbers: [],
       errorMessage: err instanceof Error ? err.message : "Failed to reach SMS gateway",
     };
   }
