@@ -204,6 +204,98 @@ describe("sms & email broadcast RBAC and delivery", () => {
     expect(statusRes.body.stats.failed).toBe(1);
   });
 
+  it("resends the same message only to the failed numbers", async () => {
+    env.ARKESEL_API_KEY = "test-arkesel-key";
+    let sendCount = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("balance-details")) {
+        return new Response(JSON.stringify({ status: "success", data: { sms_balance: "450" } }), { status: 200 });
+      }
+      if (url.includes("message-reports")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { msg_ids: string[] };
+        const data: Record<string, { status: string }> = {};
+        for (const id of body.msg_ids) {
+          if (id === "m1") data[id] = { status: "DELIVERED" };
+          else if (id === "m2") data[id] = { status: "SUBMITTED" };
+          else if (id === "m3") data[id] = { status: "NOT_DELIVERED" };
+        }
+        return new Response(JSON.stringify({ status: "success", data }), { status: 200 });
+      }
+      sendCount += 1;
+      if (sendCount === 1) {
+        return new Response(
+          JSON.stringify({
+            status: "success",
+            data: [
+              { id: "m1", recipient: "+233244000001" },
+              { id: "m2", recipient: "+233244000002" },
+              { id: "m3", recipient: "+233244000003" },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ status: "success", data: [{ id: "r1", recipient: "+233244000003" }] }),
+        { status: 200 },
+      );
+    });
+
+    const { token } = await createUser("smsadmin7", "admin");
+    await Member.create([
+      { firstName: "A", lastName: "One", family: "JIREH", ageGroup: "adult", phoneNumber: "0244000001" },
+      { firstName: "B", lastName: "Two", family: "JIREH", ageGroup: "adult", phoneNumber: "0244000002" },
+      { firstName: "C", lastName: "Three", family: "JIREH", ageGroup: "adult", phoneNumber: "0244000003" },
+    ]);
+
+    const sendRes = await request(app)
+      .post("/api/sms/send")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ audience: "all", message: "Try again later" });
+    expect(sendRes.status).toBe(201);
+
+    const statusRes = await request(app).get("/api/sms/status").set("Authorization", `Bearer ${token}`);
+    expect(statusRes.body.history[0].status).toBe("partial");
+    const originalId = statusRes.body.history[0]._id as string;
+
+    const resendRes = await request(app)
+      .post(`/api/sms/${originalId}/resend-failed`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({});
+    expect(resendRes.status).toBe(201);
+    expect(resendRes.body.broadcast.message).toBe("Try again later");
+    expect(resendRes.body.broadcast.status).toBe("queued");
+    expect(resendRes.body.broadcast.recipientCount).toBe(1);
+    expect(resendRes.body.broadcast.providerMessageIds).toEqual(["r1"]);
+
+    const sendCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/sms/send"));
+    expect(sendCalls).toHaveLength(2);
+    const resendBody = JSON.parse(String((sendCalls[1][1] as RequestInit).body));
+    expect(resendBody.recipients).toEqual(["+233244000003"]);
+    expect(resendBody.message).toBe("Try again later");
+
+    const deliveredOnly = await SmsBroadcast.create({
+      senderUserId: sendRes.body.broadcast.senderUserId,
+      senderName: "smsadmin7",
+      audience: "all",
+      message: "Already done",
+      recipientCount: 1,
+      deliveredCount: 1,
+      failedCount: 0,
+      segments: 1,
+      creditsUsed: 1,
+      status: "delivered",
+      provider: "arkesel",
+      failedNumbers: [],
+    });
+    const notAllowed = await request(app)
+      .post(`/api/sms/${String(deliveredOnly._id)}/resend-failed`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({});
+    expect(notAllowed.status).toBe(400);
+  });
+
   it("marks a broadcast delivered only when Arkesel says DELIVERED", async () => {
     env.ARKESEL_API_KEY = "test-arkesel-key";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
