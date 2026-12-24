@@ -46,6 +46,9 @@ type BroadcastDoc = {
   failedCount: number;
   sandbox: boolean;
   providerMessageIds: string[];
+  providerMessages: Array<{ id: string; recipient: string }>;
+  rejectedNumbers: string[];
+  failedNumbers: string[];
   statusCheckedAt: Date | null;
   save: () => Promise<unknown>;
 };
@@ -69,20 +72,29 @@ async function refreshDeliveryStatuses(broadcasts: BroadcastDoc[]): Promise<void
   if (reports.size === 0) return;
 
   for (const b of candidates) {
+    const recipientById = new Map<string, string>();
+    for (const m of b.providerMessages ?? []) {
+      if (m.id && m.recipient) recipientById.set(m.id, m.recipient);
+    }
     let delivered = 0;
     let failed = 0;
     let known = 0;
+    const failedPhones: string[] = [];
     for (const id of b.providerMessageIds) {
       const state = classifyArkeselStatus(reports.get(id)?.status);
       if (!state) continue;
       known += 1;
       if (state === "delivered") delivered += 1;
-      else if (state === "failed") failed += 1;
+      else if (state === "failed") {
+        failed += 1;
+        failedPhones.push(recipientById.get(id) || id);
+      }
     }
     if (known === 0) continue;
 
     const accepted = b.providerMessageIds.length;
-    const invalid = Math.max(0, b.recipientCount - accepted);
+    const rejectedAtSend = b.rejectedNumbers ?? [];
+    const invalid = Math.max(rejectedAtSend.length, b.recipientCount - accepted);
     const queued = Math.max(0, accepted - delivered - failed);
     const totalFailed = failed + invalid;
 
@@ -96,6 +108,7 @@ async function refreshDeliveryStatuses(broadcasts: BroadcastDoc[]): Promise<void
 
     b.deliveredCount = delivered;
     b.failedCount = totalFailed;
+    b.failedNumbers = Array.from(new Set([...rejectedAtSend, ...failedPhones]));
     b.status = status;
     b.statusCheckedAt = new Date();
     await b.save();
@@ -229,13 +242,14 @@ smsRouter.post(
 
     const members = await Member.find(memberQuery).select("phoneNumber");
     const uniquePhones = new Set<string>();
-    let invalidCount = 0;
+    const invalidNumbers: string[] = [];
 
     for (const m of members) {
       const normalized = normalizePhoneNumber(m.phoneNumber);
       if (normalized) uniquePhones.add(normalized);
-      else invalidCount += 1;
+      else invalidNumbers.push((m.phoneNumber ?? "").trim() || "(empty)");
     }
+    const invalidCount = invalidNumbers.length;
 
     const recipients = Array.from(uniquePhones);
     if (recipients.length === 0) {
@@ -260,6 +274,7 @@ smsRouter.post(
     const rejectionMessage = result.rejectedCount > 0
       ? `Arkesel rejected ${result.rejectedCount} number(s): ${result.rejectedNumbers.join(", ")}`
       : null;
+    const rejectedAtSend = Array.from(new Set([...invalidNumbers, ...result.rejectedNumbers]));
 
     const broadcast = await SmsBroadcast.create({
       senderUserId: req.user!.id,
@@ -275,6 +290,9 @@ smsRouter.post(
       provider: "arkesel",
       providerBatchId: result.providerBatchId,
       providerMessageIds: result.providerMessageIds,
+      providerMessages: result.providerMessages,
+      rejectedNumbers: rejectedAtSend,
+      failedNumbers: rejectedAtSend,
       statusCheckedAt: null,
       sandbox: env.ARKESEL_SANDBOX,
       errorMessage: result.errorMessage ?? rejectionMessage,
