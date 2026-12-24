@@ -100,6 +100,7 @@ export default function SMS() {
   const [memberSearch, setMemberSearch] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const [resendingId, setResendingId] = useState<string | null>(null);
 
   const [emailComposeOpen, setEmailComposeOpen] = useState(false);
   const [emailAudience, setEmailAudience] = useState<string>("all");
@@ -258,6 +259,32 @@ export default function SMS() {
       });
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleResendFailed = async (h: SmsItem) => {
+    setResendingId(h._id);
+    try {
+      const res = await api.post<{ broadcast: SmsItem; skippedNumbers?: string[] }>(
+        `/sms/${h._id}/resend-failed`,
+      );
+      await loadStatus(false);
+      const skipped = res.skippedNumbers ?? [];
+      toast({
+        title: "Resent to failed numbers",
+        description:
+          skipped.length > 0
+            ? `Sent to ${res.broadcast.recipientCount - skipped.length} number(s). Skipped invalid numbers: ${skipped.join(", ")}. Fix the member records and send again.`
+            : `Sent to ${res.broadcast.recipientCount} failed number(s). Check the status in Message History.`,
+      });
+    } catch (err) {
+      toast({
+        title: "Resend failed",
+        description: err instanceof ApiError ? err.message : "Could not resend the message.",
+        variant: "destructive",
+      });
+    } finally {
+      setResendingId(null);
     }
   };
 
@@ -636,8 +663,19 @@ export default function SMS() {
                   <div className="text-xs text-rose-600">{h.errorMessage}</div>
                 )}
                 {(h.status === "failed" || h.status === "partial") && (h.failedNumbers?.length ?? 0) > 0 && (
-                  <div className="text-xs text-rose-600">
-                    Failed numbers: {h.failedNumbers!.join(", ")}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-rose-600">
+                      Failed numbers: {h.failedNumbers!.join(", ")}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleResendFailed(h)}
+                      disabled={resendingId !== null}
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${resendingId === h._id ? "animate-spin" : ""}`} />
+                      {resendingId === h._id ? "Resending…" : `Resend to failed (${h.failedNumbers!.length})`}
+                    </Button>
                   </div>
                 )}
               </div>
