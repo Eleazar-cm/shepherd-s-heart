@@ -180,10 +180,15 @@ smsRouter.post(
     const segments = calculateSmsSegments(parsed.data.message);
     const result = await sendArkeselSms(recipients, parsed.data.message);
 
-    const status = result.ok ? (invalidCount > 0 ? "partial" : "sent") : "failed";
-    const deliveredCount = result.ok ? recipients.length : 0;
-    const failedCount = result.ok ? invalidCount : recipients.length + invalidCount;
-    const creditsUsed = result.ok && !env.ARKESEL_SANDBOX ? recipients.length * segments : 0;
+    const acceptedCount = result.acceptedCount ?? recipients.length;
+    const ok = result.ok && acceptedCount > 0;
+    const status = ok ? (invalidCount + result.rejectedCount > 0 ? "partial" : "sent") : "failed";
+    const deliveredCount = ok ? acceptedCount : 0;
+    const failedCount = ok ? invalidCount + result.rejectedCount : recipients.length + invalidCount;
+    const creditsUsed = ok && !env.ARKESEL_SANDBOX ? acceptedCount * segments : 0;
+    const rejectionMessage = result.rejectedCount > 0
+      ? `Arkesel rejected ${result.rejectedCount} number(s): ${result.rejectedNumbers.join(", ")}`
+      : null;
 
     const broadcast = await SmsBroadcast.create({
       senderUserId: req.user!.id,
@@ -199,12 +204,12 @@ smsRouter.post(
       provider: "arkesel",
       providerBatchId: result.providerBatchId,
       sandbox: env.ARKESEL_SANDBOX,
-      errorMessage: result.errorMessage,
+      errorMessage: result.errorMessage ?? rejectionMessage,
     });
 
-    if (!result.ok) {
+    if (!ok) {
       return res.status(502).json({
-        error: result.errorMessage ?? "SMS gateway failed to send broadcast",
+        error: result.errorMessage ?? rejectionMessage ?? "SMS gateway failed to send broadcast",
         broadcast,
       });
     }
