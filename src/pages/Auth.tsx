@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { InstallAppButton } from "@/components/InstallApp";
 import { useAuth } from "@/hooks/useAuth";
 import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,9 @@ export default function Auth() {
 
   return (
     <div className="min-h-screen bg-gradient-soft flex items-center justify-center p-4 relative">
+      <div className="absolute top-4 left-4">
+        <InstallAppButton />
+      </div>
       <div className="absolute top-4 right-4">
         <ThemeToggle />
       </div>
