@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { Member, CHURCH_FAMILIES } from "../models/Member.js";
-import { SmsBroadcast } from "../models/SmsBroadcast.js";
+import { SmsBroadcast, type ISmsBroadcast } from "../models/SmsBroadcast.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { attachScope } from "../middleware/attachScope.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
@@ -10,7 +10,9 @@ import { canManageMembership, isFamilyHead } from "../services/roles.service.js"
 import { isEmailConfigured } from "../services/email.service.js";
 import {
   calculateSmsSegments,
+  classifyArkeselStatus,
   fetchArkeselBalance,
+  fetchArkeselMessageReports,
   isSmsConfigured,
   normalizePhoneNumber,
   sendArkeselSms,
@@ -35,6 +37,69 @@ const sendSmsSchema = z
 
 function canAccessBroadcast(roles: Parameters<typeof canManageMembership>[0]): boolean {
   return canManageMembership(roles) || isFamilyHead(roles);
+}
+
+type BroadcastDoc = {
+  status: ISmsBroadcast["status"];
+  recipientCount: number;
+  deliveredCount: number;
+  failedCount: number;
+  sandbox: boolean;
+  providerMessageIds: string[];
+  statusCheckedAt: Date | null;
+  save: () => Promise<unknown>;
+};
+
+// Ask Arkesel for the real delivery state of broadcasts that are not final yet.
+async function refreshDeliveryStatuses(broadcasts: BroadcastDoc[]): Promise<void> {
+  if (!isSmsConfigured()) return;
+  const candidates = broadcasts
+    .filter(
+      (b) =>
+        !b.sandbox &&
+        b.status !== "delivered" &&
+        b.status !== "failed" &&
+        (b.providerMessageIds?.length ?? 0) > 0,
+    )
+    .slice(0, 20);
+  if (candidates.length === 0) return;
+
+  const ids = candidates.flatMap((b) => b.providerMessageIds);
+  const reports = await fetchArkeselMessageReports(ids);
+  if (reports.size === 0) return;
+
+  for (const b of candidates) {
+    let delivered = 0;
+    let failed = 0;
+    let known = 0;
+    for (const id of b.providerMessageIds) {
+      const state = classifyArkeselStatus(reports.get(id)?.status);
+      if (!state) continue;
+      known += 1;
+      if (state === "delivered") delivered += 1;
+      else if (state === "failed") failed += 1;
+    }
+    if (known === 0) continue;
+
+    const accepted = b.providerMessageIds.length;
+    const invalid = Math.max(0, b.recipientCount - accepted);
+    const queued = Math.max(0, accepted - delivered - failed);
+    const totalFailed = failed + invalid;
+
+    let status: ISmsBroadcast["status"];
+    if (queued === 0) {
+      if (delivered === 0) status = "failed";
+      else status = totalFailed === 0 ? "delivered" : "partial";
+    } else {
+      status = delivered > 0 || totalFailed > 0 ? "partial" : "queued";
+    }
+
+    b.deliveredCount = delivered;
+    b.failedCount = totalFailed;
+    b.status = status;
+    b.statusCheckedAt = new Date();
+    await b.save();
+  }
 }
 
 smsRouter.get(
@@ -65,6 +130,8 @@ smsRouter.get(
       fetchArkeselBalance(),
     ]);
 
+    await refreshDeliveryStatuses(history);
+
     const todayStr = new Date().toDateString();
     let sent = 0;
     let partial = 0;
@@ -74,10 +141,14 @@ smsRouter.get(
     let creditsUsed = 0;
 
     for (const item of history) {
-      sent += item.deliveredCount ?? (item.status === "sent" ? item.recipientCount : 0);
-      failed += item.failedCount ?? (item.status === "failed" ? item.recipientCount : 0);
+      const delivered = item.deliveredCount ?? 0;
+      const itemFailed = item.failedCount ?? 0;
+      sent += delivered;
+      failed += itemFailed;
       if (item.status === "partial") partial += 1;
-      if (item.status === "pending") pending += item.recipientCount;
+      if (item.status !== "delivered" && item.status !== "failed") {
+        pending += Math.max(0, item.recipientCount - delivered - itemFailed);
+      }
       creditsUsed += item.creditsUsed ?? 0;
       const createdAt = (item as { createdAt?: Date }).createdAt;
       if (createdAt && new Date(createdAt).toDateString() === todayStr) {
@@ -182,8 +253,8 @@ smsRouter.post(
 
     const acceptedCount = result.acceptedCount ?? recipients.length;
     const ok = result.ok && acceptedCount > 0;
-    const status = ok ? (invalidCount + result.rejectedCount > 0 ? "partial" : "sent") : "failed";
-    const deliveredCount = ok ? acceptedCount : 0;
+    const status = ok ? (invalidCount + result.rejectedCount > 0 ? "partial" : "queued") : "failed";
+    const deliveredCount = 0;
     const failedCount = ok ? invalidCount + result.rejectedCount : recipients.length + invalidCount;
     const creditsUsed = ok && !env.ARKESEL_SANDBOX ? acceptedCount * segments : 0;
     const rejectionMessage = result.rejectedCount > 0
@@ -203,6 +274,8 @@ smsRouter.post(
       status,
       provider: "arkesel",
       providerBatchId: result.providerBatchId,
+      providerMessageIds: result.providerMessageIds,
+      statusCheckedAt: null,
       sandbox: env.ARKESEL_SANDBOX,
       errorMessage: result.errorMessage ?? rejectionMessage,
     });
