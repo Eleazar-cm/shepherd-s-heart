@@ -89,7 +89,7 @@ export default function Birthdays() {
   if (!isAdmin) return <Navigate to="/" replace />;
 
   return (
-    <div className="space-y-6 p-6 max-w-6xl mx-auto">
+    <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Cake className="h-6 w-6 text-primary" />
         <div>
