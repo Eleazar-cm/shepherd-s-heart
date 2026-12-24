@@ -82,6 +82,11 @@ export default function Dashboard() {
     return Array.from(m.entries());
   }, [ledger]);
 
+  const totalIncomeByStream = useMemo(
+    () => byStream.reduce((s, [, amt]) => s + amt, 0),
+    [byStream],
+  );
+
   const birthdaysThisMonth = useMemo(() => {
     return members
       .filter((m) => m.dateOfBirth)
@@ -237,7 +242,7 @@ export default function Dashboard() {
               {byStream.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No entries yet.</p>
               ) : byStream.map(([stream, amt]) => {
-                const pct = balance ? Math.round((amt / balance) * 100) : 0;
+                const pct = totalIncomeByStream ? Math.round((amt / totalIncomeByStream) * 100) : 0;
                 return <BarRow key={stream} label={stream} value={pct} subtext={`GH₵ ${amt.toLocaleString()}`} />;
               })}
             </CardContent>
