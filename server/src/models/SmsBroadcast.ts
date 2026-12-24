@@ -1,6 +1,6 @@
 import { Schema, model, Types } from "mongoose";
 
-export const SMS_STATUSES = ["sent", "partial", "pending", "failed"] as const;
+export const SMS_STATUSES = ["queued", "delivered", "partial", "failed", "sent", "pending"] as const;
 
 export interface ISmsBroadcast {
   senderUserId: Types.ObjectId;
@@ -15,6 +15,8 @@ export interface ISmsBroadcast {
   status: (typeof SMS_STATUSES)[number];
   provider: string;
   providerBatchId: string | null;
+  providerMessageIds: string[];
+  statusCheckedAt: Date | null;
   sandbox: boolean;
   errorMessage: string | null;
 }
@@ -33,6 +35,8 @@ const smsBroadcastSchema = new Schema<ISmsBroadcast>(
     status: { type: String, enum: SMS_STATUSES, required: true },
     provider: { type: String, default: "arkesel" },
     providerBatchId: { type: String, default: null },
+    providerMessageIds: { type: [String], default: [] },
+    statusCheckedAt: { type: Date, default: null },
     sandbox: { type: Boolean, default: false },
     errorMessage: { type: String, default: null },
   },
