@@ -309,3 +309,113 @@ smsRouter.post(
     res.status(201).json({ broadcast, balance });
   }),
 );
+
+smsRouter.post(
+  "/:id/resend-failed",
+  requireAuth,
+  attachScope,
+  asyncHandler(async (req, res) => {
+    if (!canAccessBroadcast(req.user!.roles)) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    const id = req.params.id;
+    if (!/^[a-f0-9]{24}$/i.test(id)) {
+      return res.status(400).json({ error: "Invalid broadcast id" });
+    }
+
+    const scope = req.scope!;
+    const fullAccess = canManageMembership(req.user!.roles);
+    if (!fullAccess && scope.kind !== "family") {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
+    const original = await SmsBroadcast.findById(id);
+    if (!original) {
+      return res.status(404).json({ error: "Broadcast not found" });
+    }
+    if (!fullAccess) {
+      const family = (scope as { kind: "family"; family: string }).family;
+      const allowed =
+        original.audience === family ||
+        (original.audience === "selected" && String(original.senderUserId) === req.user!.id);
+      if (!allowed) return res.status(403).json({ error: "Forbidden" });
+    }
+
+    if (original.status !== "failed" && original.status !== "partial") {
+      return res.status(400).json({ error: "Only failed or partial broadcasts can be resent" });
+    }
+    if (!isSmsConfigured()) {
+      return res.status(503).json({
+        error: "SMS gateway is not configured. Add ARKESEL_API_KEY in server/.env to send real SMS.",
+      });
+    }
+
+    const failedList = Array.from(
+      new Set((original.failedNumbers ?? []).map((n) => n.trim()).filter(Boolean)),
+    );
+    if (failedList.length === 0) {
+      return res.status(400).json({ error: "This broadcast has no saved failed numbers to resend." });
+    }
+
+    const uniquePhones = new Set<string>();
+    const invalidNumbers: string[] = [];
+    for (const raw of failedList) {
+      const normalized = normalizePhoneNumber(raw);
+      if (normalized) uniquePhones.add(normalized);
+      else invalidNumbers.push(raw);
+    }
+    const invalidCount = invalidNumbers.length;
+    const recipients = Array.from(uniquePhones);
+    if (recipients.length === 0) {
+      return res.status(400).json({
+        error: `The failed numbers are not valid phone numbers: ${invalidNumbers.join(", ")}`,
+      });
+    }
+
+    const segments = calculateSmsSegments(original.message);
+    const result = await sendArkeselSms(recipients, original.message);
+
+    const acceptedCount = result.acceptedCount ?? recipients.length;
+    const ok = result.ok && acceptedCount > 0;
+    const status = ok ? (invalidCount + result.rejectedCount > 0 ? "partial" : "queued") : "failed";
+    const deliveredCount = 0;
+    const failedCount = ok ? invalidCount + result.rejectedCount : recipients.length + invalidCount;
+    const creditsUsed = ok && !env.ARKESEL_SANDBOX ? acceptedCount * segments : 0;
+    const rejectionMessage = result.rejectedCount > 0
+      ? `Arkesel rejected ${result.rejectedCount} number(s): ${result.rejectedNumbers.join(", ")}`
+      : null;
+    const rejectedAtSend = Array.from(new Set([...invalidNumbers, ...result.rejectedNumbers]));
+
+    const broadcast = await SmsBroadcast.create({
+      senderUserId: req.user!.id,
+      senderName: req.user!.username,
+      audience: original.audience,
+      message: original.message,
+      recipientCount: recipients.length + invalidCount,
+      deliveredCount,
+      failedCount,
+      segments,
+      creditsUsed,
+      status,
+      provider: "arkesel",
+      providerBatchId: result.providerBatchId,
+      providerMessageIds: result.providerMessageIds,
+      providerMessages: result.providerMessages,
+      rejectedNumbers: rejectedAtSend,
+      failedNumbers: rejectedAtSend,
+      statusCheckedAt: null,
+      sandbox: env.ARKESEL_SANDBOX,
+      errorMessage: result.errorMessage ?? rejectionMessage,
+    });
+
+    if (!ok) {
+      return res.status(502).json({
+        error: result.errorMessage ?? rejectionMessage ?? "SMS gateway failed to send broadcast",
+        broadcast,
+      });
+    }
+
+    const balance = await fetchArkeselBalance();
+    res.status(201).json({ broadcast, balance, skippedNumbers: invalidNumbers });
+  }),
+);
