@@ -42,24 +42,44 @@ export default function Dashboard() {
   const [ledger, setLedger] = useState<Ledger[]>([]);
   const [theme, setTheme] = useState<YearlyTheme | null>(null);
   const [schedule, setSchedule] = useState<Sermon[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const canSeeFinance = isFinance || isPastor;
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      const [{ members: mem }, { entries: led }, { themes }, { schedule: sched }] = await Promise.all([
-        api.get<{ members: Member[] }>("/members"),
-        api.get<{ entries: Ledger[] }>("/finance/ledger"),
-        api.get<{ themes: YearlyTheme[] }>("/liturgy/themes"),
-        api.get<{ schedule: Sermon[] }>("/liturgy/preaching-schedule"),
-      ]);
-      setMembers(mem);
-      setLedger(led);
-      setTheme(themes.find((t) => t.year === new Date().getFullYear()) ?? null);
-      setSchedule(sched);
+      setLoading(true);
+      setError(null);
+      try {
+        const ledgerRequest = canSeeFinance
+          ? api.get<{ entries: Ledger[] }>("/finance/ledger")
+          : Promise.resolve({ entries: [] as Ledger[] });
+        const [{ members: mem }, { entries: led }, { themes }, { schedule: sched }] = await Promise.all([
+          api.get<{ members: Member[] }>("/members"),
+          ledgerRequest,
+          api.get<{ themes: YearlyTheme[] }>("/liturgy/themes"),
+          api.get<{ schedule: Sermon[] }>("/liturgy/preaching-schedule"),
+        ]);
+        if (cancelled) return;
+        setMembers(mem);
+        setLedger(led);
+        setTheme(themes.find((t) => t.year === new Date().getFullYear()) ?? null);
+        setSchedule(sched);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error && err.message ? err.message : "Could not load dashboard data.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     })();
-  }, []);
+    return () => { cancelled = true; };
+  }, [canSeeFinance, reloadKey]);
 
   const today = new Date();
-  const totalMembers = members.length;
+  const totalMembers = members.filter((m) => m.status === "Active").length;
+  const totalFamilyMembers = members.length;
   const newMembers = members.filter((m) => isAfter(new Date(m.createdAt), subDays(today, 30))).length;
 
   const balance = useMemo(
@@ -105,7 +125,6 @@ export default function Dashboard() {
       .sort((a, b) => new Date(a.serviceDate).getTime() - new Date(b.serviceDate).getTime())[0] ?? null;
   }, [schedule]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const canSeeFinance = isFinance || isPastor;
   const canMarkAttendance = isStaff || isFinance || isFamilyHead || isAuxSecretary;
   const canWriteFinance = isFinance || roles.includes("staff");
 
@@ -117,7 +136,7 @@ export default function Dashboard() {
   ].filter((a): a is { label: string; icon: typeof UserPlus; to: string } => !!a);
 
   const stats = [
-    isElevated && { label: "Total Members", value: totalMembers.toLocaleString(), sub: "All time", icon: Users, gradient: "from-[hsl(215_85%_55%)] to-[hsl(220_80%_45%)]", to: "/members" },
+    isElevated && { label: "Total Members", value: totalMembers.toLocaleString(), sub: "Active members", icon: Users, gradient: "from-[hsl(215_85%_55%)] to-[hsl(220_80%_45%)]", to: "/members" },
     isElevated && { label: "New Members", value: newMembers.toLocaleString(), sub: "Last 30 days", icon: UserPlus, gradient: "from-[hsl(38_95%_55%)] to-[hsl(28_92%_50%)]", to: "/members" },
     canSeeFinance && { label: "Ledger Balance", value: `GH₵ ${balance.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, sub: "Total recorded", icon: Wallet, gradient: "from-[hsl(150_70%_38%)] to-[hsl(155_75%_28%)]", to: "/finance" },
     { label: "Birthdays", value: birthdaysThisMonth.length.toString(), sub: "This month", icon: Cake, gradient: "from-[hsl(275_65%_55%)] to-[hsl(285_60%_45%)]", to: isAdmin ? "/birthdays" : "/" },
@@ -136,6 +155,15 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {loading ? (
+        <div className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">Loading dashboard…</div>
+      ) : error ? (
+        <div className="rounded-lg border border-destructive/40 bg-card p-6 space-y-3">
+          <p className="text-sm text-destructive">Could not load the dashboard. {error}</p>
+          <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)}>Try again</Button>
+        </div>
+      ) : (
+        <>
       {theme && (
         <Card className="overflow-hidden border-primary/30 shadow-elevated">
           <div className="grid md:grid-cols-[240px_1fr]">
@@ -229,7 +257,7 @@ export default function Dashboard() {
             <CardHeader><CardTitle className="font-display text-xl">Members by Family</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               {byFamily.map(([fam, count]) => {
-                const pct = totalMembers ? Math.round((count / totalMembers) * 100) : 0;
+                const pct = totalFamilyMembers ? Math.round((count / totalFamilyMembers) * 100) : 0;
                 return <BarRow key={fam} label={fam} value={pct} subtext={`${count}`} />;
               })}
             </CardContent>
@@ -278,6 +306,8 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
+        </>
+      )}
     </div>
   );
 }
