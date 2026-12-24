@@ -60,7 +60,7 @@ export default function Liturgy() {
   if (loading || rolesLoading) return <div className="p-6 text-muted-foreground">Loading…</div>;
 
   return (
-    <div className="max-w-7xl mx-auto p-6 space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       <header className="rounded-2xl bg-gradient-to-br from-indigo-700 to-violet-500 text-white p-6 shadow-elevated">
         <h1 className="font-display text-3xl flex items-center gap-2">
           <CalendarDays className="h-7 w-7" /> Sunday Schedule
