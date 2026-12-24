@@ -60,6 +60,7 @@ export interface SendSmsResult {
   ok: boolean;
   providerBatchId: string | null;
   providerMessageIds: string[];
+  providerMessages: Array<{ id: string; recipient: string }>;
   acceptedCount: number | null;
   rejectedCount: number;
   rejectedNumbers: string[];
@@ -100,6 +101,7 @@ export async function sendArkeselSms(recipients: string[], message: string): Pro
         ok: false,
         providerBatchId: null,
         providerMessageIds: [],
+        providerMessages: [],
         acceptedCount: null,
         rejectedCount: 0,
         rejectedNumbers: [],
@@ -111,28 +113,40 @@ export async function sendArkeselSms(recipients: string[], message: string): Pro
     // Entries without an id were rejected by the gateway and are not sent.
     let batchId: string | null = null;
     let providerMessageIds: string[] = [];
+    let providerMessages: Array<{ id: string; recipient: string }> = [];
     let acceptedCount: number | null = null;
     let rejectedNumbers: string[] = [];
     if (Array.isArray(body.data)) {
       const entries = body.data;
       const withId = entries.filter((e) => typeof e?.id === "string" && e.id.length > 0);
-      providerMessageIds = withId.map((e) => e.id as string);
+      providerMessages = [];
+      entries.forEach((e, idx) => {
+        if (typeof e?.id === "string" && e.id.length > 0) {
+          const recipient = typeof e?.recipient === "string" && e.recipient.length > 0
+            ? e.recipient
+            : (recipients[idx] ?? "");
+          providerMessages.push({ id: e.id, recipient });
+        }
+      });
+      providerMessageIds = providerMessages.map((m) => m.id);
       batchId = withId[0]?.id ?? null;
       const hasRecipientDetails = entries.some((e) => typeof e?.recipient === "string");
       if (hasRecipientDetails) {
         acceptedCount = withId.length;
         rejectedNumbers = entries
           .filter((e) => !(typeof e?.id === "string" && e.id.length > 0))
-          .map((e) => (typeof e?.recipient === "string" ? e.recipient : "unknown"));
+          .map((e) => (typeof e?.recipient === "string" && e.recipient.length > 0 ? e.recipient : "unknown"));
       }
     } else {
       batchId = body.data?.id ?? null;
       providerMessageIds = batchId ? [batchId] : [];
+      providerMessages = batchId ? [{ id: batchId, recipient: recipients[0] ?? "" }] : [];
     }
     return {
       ok: true,
       providerBatchId: batchId,
       providerMessageIds,
+      providerMessages,
       acceptedCount,
       rejectedCount: rejectedNumbers.length,
       rejectedNumbers,
@@ -143,6 +157,7 @@ export async function sendArkeselSms(recipients: string[], message: string): Pro
       ok: false,
       providerBatchId: null,
       providerMessageIds: [],
+      providerMessages: [],
       acceptedCount: null,
       rejectedCount: 0,
       rejectedNumbers: [],
