@@ -198,6 +198,7 @@ describe("sms & email broadcast RBAC and delivery", () => {
     expect(statusRes.body.history[0].status).toBe("partial");
     expect(statusRes.body.history[0].deliveredCount).toBe(1);
     expect(statusRes.body.history[0].failedCount).toBe(1);
+    expect(statusRes.body.history[0].failedNumbers).toEqual(["+233244000003"]);
     expect(statusRes.body.stats.sent).toBe(1);
     expect(statusRes.body.stats.pending).toBe(1);
     expect(statusRes.body.stats.failed).toBe(1);
