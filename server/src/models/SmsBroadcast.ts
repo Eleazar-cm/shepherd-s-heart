@@ -16,6 +16,9 @@ export interface ISmsBroadcast {
   provider: string;
   providerBatchId: string | null;
   providerMessageIds: string[];
+  providerMessages: Array<{ id: string; recipient: string }>;
+  rejectedNumbers: string[];
+  failedNumbers: string[];
   statusCheckedAt: Date | null;
   sandbox: boolean;
   errorMessage: string | null;
@@ -36,6 +39,17 @@ const smsBroadcastSchema = new Schema<ISmsBroadcast>(
     provider: { type: String, default: "arkesel" },
     providerBatchId: { type: String, default: null },
     providerMessageIds: { type: [String], default: [] },
+    providerMessages: {
+      type: [
+        new Schema(
+          { id: { type: String, required: true }, recipient: { type: String, default: "" } },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    rejectedNumbers: { type: [String], default: [] },
+    failedNumbers: { type: [String], default: [] },
     statusCheckedAt: { type: Date, default: null },
     sandbox: { type: Boolean, default: false },
     errorMessage: { type: String, default: null },
