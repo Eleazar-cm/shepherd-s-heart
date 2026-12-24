@@ -59,6 +59,7 @@ export async function fetchArkeselBalance(): Promise<number | null> {
 export interface SendSmsResult {
   ok: boolean;
   providerBatchId: string | null;
+  providerMessageIds: string[];
   acceptedCount: number | null;
   rejectedCount: number;
   rejectedNumbers: string[];
@@ -98,6 +99,7 @@ export async function sendArkeselSms(recipients: string[], message: string): Pro
       return {
         ok: false,
         providerBatchId: null,
+        providerMessageIds: [],
         acceptedCount: null,
         rejectedCount: 0,
         rejectedNumbers: [],
@@ -108,11 +110,13 @@ export async function sendArkeselSms(recipients: string[], message: string): Pro
     // Arkesel returns one data entry per recipient when it gives recipient details.
     // Entries without an id were rejected by the gateway and are not sent.
     let batchId: string | null = null;
+    let providerMessageIds: string[] = [];
     let acceptedCount: number | null = null;
     let rejectedNumbers: string[] = [];
     if (Array.isArray(body.data)) {
       const entries = body.data;
       const withId = entries.filter((e) => typeof e?.id === "string" && e.id.length > 0);
+      providerMessageIds = withId.map((e) => e.id as string);
       batchId = withId[0]?.id ?? null;
       const hasRecipientDetails = entries.some((e) => typeof e?.recipient === "string");
       if (hasRecipientDetails) {
@@ -123,10 +127,12 @@ export async function sendArkeselSms(recipients: string[], message: string): Pro
       }
     } else {
       batchId = body.data?.id ?? null;
+      providerMessageIds = batchId ? [batchId] : [];
     }
     return {
       ok: true,
       providerBatchId: batchId,
+      providerMessageIds,
       acceptedCount,
       rejectedCount: rejectedNumbers.length,
       rejectedNumbers,
@@ -136,10 +142,65 @@ export async function sendArkeselSms(recipients: string[], message: string): Pro
     return {
       ok: false,
       providerBatchId: null,
+      providerMessageIds: [],
       acceptedCount: null,
       rejectedCount: 0,
       rejectedNumbers: [],
       errorMessage: err instanceof Error ? err.message : "Failed to reach SMS gateway",
     };
   }
+}
+
+export type ArkeselDeliveryState = "delivered" | "queued" | "failed";
+
+/**
+ * Map an Arkesel message status string to what the phone actually got.
+ * Unknown or "error" values return null so the stored status stays as it was.
+ */
+export function classifyArkeselStatus(status: string | undefined | null): ArkeselDeliveryState | null {
+  const s = (status ?? "").trim().toUpperCase();
+  if (!s || s === "ERROR") return null;
+  if (s === "DELIVERED") return "delivered";
+  if (/NOT[_ ]?DELIVERED|FAIL|PROHIBIT|EXPIRED|REJECT|UNDELIVER/.test(s)) return "failed";
+  return "queued";
+}
+
+/**
+ * Look up delivery reports for accepted message IDs.
+ * Returns a map from message ID to its report; empty when the lookup fails.
+ */
+export async function fetchArkeselMessageReports(
+  ids: string[],
+): Promise<Map<string, { status?: string }>> {
+  const result = new Map<string, { status?: string }>();
+  if (!isSmsConfigured()) return result;
+  const unique = Array.from(new Set(ids.filter((id) => Boolean(id))));
+  for (let i = 0; i < unique.length; i += 1000) {
+    const chunk = unique.slice(i, i + 1000);
+    try {
+      const res = await fetch("https://sms.arkesel.com/api/v2/sms/message-reports", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-key": env.ARKESEL_API_KEY!.trim(),
+        },
+        body: JSON.stringify({ msg_ids: chunk }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) continue;
+      const body = (await res.json().catch(() => null)) as {
+        status?: string;
+        data?: Record<string, { status?: string }>;
+      } | null;
+      if (body?.status !== "success" || !body.data || Array.isArray(body.data)) continue;
+      for (const [id, report] of Object.entries(body.data)) {
+        if (report && typeof report === "object" && typeof report.status === "string") {
+          result.set(id, report);
+        }
+      }
+    } catch {
+      // Keep the stored status when the lookup fails.
+    }
+  }
+  return result;
 }
