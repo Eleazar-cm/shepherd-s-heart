@@ -40,7 +40,7 @@ type SmsItem = {
   failedCount: number;
   segments: number;
   creditsUsed: number;
-  status: "sent" | "partial" | "pending" | "failed";
+  status: "delivered" | "queued" | "partial" | "failed" | "sent" | "pending";
   audience: string;
   sandbox: boolean;
   errorMessage: string | null;
@@ -243,8 +243,10 @@ export default function SMS() {
       resetCompose();
       await loadStatus(false);
       toast({
-        title: res.broadcast.sandbox ? "SMS sent (Sandbox mode)" : "SMS broadcast sent",
-        description: `Dispatched to ${res.broadcast.deliveredCount} recipient(s).`,
+        title: res.broadcast.sandbox ? "SMS sent (Sandbox mode)" : "SMS submitted to Arkesel",
+        description: res.broadcast.sandbox
+          ? "Test mode is on. Arkesel does not deliver sandbox messages to phones."
+          : "Arkesel accepted the message. The delivery status appears in Message History after the network reports it.",
       });
     } catch (err) {
       await loadStatus(false);
@@ -584,8 +586,8 @@ export default function SMS() {
         <CardContent>
           <div className="grid md:grid-cols-3 gap-4">
             <StatTile label="Total SMS" value={stats.total} footerLabel="Today's Messages" footerValue={stats.todays} icon={<Send className="h-5 w-5" />} tone="sky" />
-            <StatTile label="Sent" value={stats.sent} footerLabel="Partial Batches" footerValue={stats.partial} icon={<CheckCircle2 className="h-5 w-5" />} tone="emerald" />
-            <StatTile label="Pending" value={stats.pending} footerLabel="Failed" footerValue={stats.failed} icon={<Clock className="h-5 w-5" />} tone="amber" />
+            <StatTile label="Delivered" value={stats.sent} footerLabel="Partial Batches" footerValue={stats.partial} icon={<CheckCircle2 className="h-5 w-5" />} tone="emerald" />
+            <StatTile label="Queued" value={stats.pending} footerLabel="Failed" footerValue={stats.failed} icon={<Clock className="h-5 w-5" />} tone="amber" />
           </div>
         </CardContent>
       </Card>
@@ -594,7 +596,7 @@ export default function SMS() {
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Message History</DialogTitle>
-            <DialogDescription>Recent SMS broadcasts recorded on the server.</DialogDescription>
+            <DialogDescription>Recent SMS broadcasts. Delivery status is checked with Arkesel.</DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-y-auto divide-y">
             {history.length === 0 && (
@@ -610,8 +612,8 @@ export default function SMS() {
                     <Badge
                       variant="secondary"
                       className={
-                        h.status === "sent" ? "bg-emerald-100 text-emerald-700"
-                          : h.status === "partial" || h.status === "pending" ? "bg-amber-100 text-amber-700"
+                        h.status === "delivered" || h.status === "sent" ? "bg-emerald-100 text-emerald-700"
+                          : h.status === "partial" || h.status === "queued" || h.status === "pending" ? "bg-amber-100 text-amber-700"
                             : "bg-rose-100 text-rose-700"
                       }
                     >
@@ -627,7 +629,7 @@ export default function SMS() {
                 </div>
                 <div className="text-sm">{h.message}</div>
                 <div className="text-xs text-muted-foreground">
-                  {h.audience === "all" ? "All members" : h.audience === "selected" ? "Selected members" : h.audience} · {h.deliveredCount}/{h.recipientCount} delivered · {h.segments} seg(s) · by {h.senderName}
+                  {h.audience === "all" ? "All members" : h.audience === "selected" ? "Selected members" : h.audience} · {h.deliveredCount}/{h.recipientCount} delivered · {h.failedCount} failed · {h.segments} seg(s) · by {h.senderName}
                 </div>
                 {h.errorMessage && (
                   <div className="text-xs text-rose-600">{h.errorMessage}</div>
