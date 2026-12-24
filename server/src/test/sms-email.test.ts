@@ -110,6 +110,67 @@ describe("sms & email broadcast RBAC and delivery", () => {
     expect(statusRes.body.stats.successRate).toBe(100);
   });
 
+  it("sends SMS to one selected member when memberIds is given", async () => {
+    env.ARKESEL_API_KEY = "test-arkesel-key";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("balance-details")) {
+        return new Response(JSON.stringify({ status: "success", data: { sms_balance: "450" } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ status: "success", data: [{ id: "one-batch" }] }), { status: 200 });
+    });
+
+    const { token } = await createUser("smsadmin4", "admin");
+    const [one, two] = await Member.create([
+      { firstName: "One", lastName: "Selected", family: "SHALOM", ageGroup: "adult", phoneNumber: "0244777777" },
+      { firstName: "Two", lastName: "Other", family: "JIREH", ageGroup: "adult", phoneNumber: "0244888888" },
+    ]);
+
+    const res = await request(app)
+      .post("/api/sms/send")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ memberIds: [String(one._id)], message: "Only for you" });
+
+    expect(res.status).toBe(201);
+    expect(res.body.broadcast.audience).toBe("selected");
+    expect(res.body.broadcast.deliveredCount).toBe(1);
+
+    const smsCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/sms/send"));
+    expect(smsCall).toBeDefined();
+    const sentBody = JSON.parse(String((smsCall![1] as RequestInit).body));
+    expect(sentBody.recipients).toEqual(["+233244777777"]);
+    expect(sentBody.recipients).not.toContain("+233244888888");
+    expect(String(two._id)).not.toBe(String(one._id));
+  });
+
+  it("denies a family_head selecting a member outside their family", async () => {
+    env.ARKESEL_API_KEY = "test-arkesel-key";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ status: "success", data: [{ id: "fam-batch" }] }), { status: 200 }),
+    );
+
+    const { profile: fhProfile, token: fhToken } = await createUser("smsfh2", "family_head");
+    await FamilyHead.create({ userId: fhProfile._id, family: "SHALOM" });
+
+    const other = await Member.create({
+      firstName: "Rapha",
+      lastName: "Member",
+      family: "RAPHA",
+      ageGroup: "adult",
+      phoneNumber: "0244999999",
+    });
+
+    const res = await request(app)
+      .post("/api/sms/send")
+      .set("Authorization", `Bearer ${fhToken}`)
+      .send({ memberIds: [String(other._id)], message: "Nope" });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/assigned family/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await SmsBroadcast.countDocuments()).toBe(0);
+  });
+
   it("scopes family_head SMS and email broadcasts strictly to their assigned family", async () => {
     env.ARKESEL_API_KEY = "test-arkesel-key";
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
