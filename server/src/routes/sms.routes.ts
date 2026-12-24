@@ -18,10 +18,20 @@ import {
 
 export const smsRouter = Router();
 
-const sendSmsSchema = z.object({
-  audience: z.enum(["all", ...CHURCH_FAMILIES]),
-  message: z.string().trim().min(1, "Message is required").max(480, "Message cannot exceed 480 characters"),
-});
+const sendSmsSchema = z
+  .object({
+    audience: z.enum(["all", ...CHURCH_FAMILIES]).optional(),
+    memberIds: z
+      .array(z.string().trim().regex(/^[a-f0-9]{24}$/i, "Invalid member id"))
+      .min(1, "Select at least one member")
+      .max(1000, "Too many members selected")
+      .optional(),
+    message: z.string().trim().min(1, "Message is required").max(480, "Message cannot exceed 480 characters"),
+  })
+  .refine((data) => Boolean(data.memberIds?.length) || Boolean(data.audience), {
+    message: "Choose an audience or select members",
+    path: ["audience"],
+  });
 
 function canAccessBroadcast(roles: Parameters<typeof canManageMembership>[0]): boolean {
   return canManageMembership(roles) || isFamilyHead(roles);
@@ -42,7 +52,14 @@ smsRouter.get(
       return res.status(403).json({ error: "Forbidden" });
     }
 
-    const filter = fullAccess ? {} : { audience: (scope as { kind: "family"; family: string }).family };
+    const filter = fullAccess
+      ? {}
+      : {
+          $or: [
+            { audience: (scope as { kind: "family"; family: string }).family },
+            { audience: "selected", senderUserId: req.user!.id },
+          ],
+        };
     const [history, balance] = await Promise.all([
       SmsBroadcast.find(filter).sort({ createdAt: -1 }).limit(50),
       fetchArkeselBalance(),
@@ -100,8 +117,25 @@ smsRouter.post(
 
     const scope = req.scope!;
     const fullAccess = canManageMembership(req.user!.roles);
+    const selectedIds = parsed.data.memberIds ?? [];
+    const isSelected = selectedIds.length > 0;
+    if (isSelected && parsed.data.audience) {
+      return res.status(400).json({ error: "Send to an audience or to selected members, not both" });
+    }
+
     if (!fullAccess) {
-      if (scope.kind !== "family" || parsed.data.audience !== scope.family) {
+      if (scope.kind !== "family") {
+        return res.status(403).json({ error: "Forbidden" });
+      }
+      if (isSelected) {
+        const outside = await Member.countDocuments({
+          _id: { $in: selectedIds },
+          family: { $ne: scope.family },
+        });
+        if (outside > 0) {
+          return res.status(403).json({ error: "Family heads can only message members in their assigned family" });
+        }
+      } else if (parsed.data.audience !== scope.family) {
         return res.status(403).json({ error: "Family heads can only broadcast to their assigned family" });
       }
     }
@@ -116,7 +150,9 @@ smsRouter.post(
       phoneNumber: { $nin: [null, ""] },
       status: { $nin: ["Deceased", "Removed"] },
     };
-    if (parsed.data.audience !== "all") {
+    if (isSelected) {
+      memberQuery._id = { $in: selectedIds };
+    } else if (parsed.data.audience !== "all") {
       memberQuery.family = parsed.data.audience;
     }
 
@@ -134,8 +170,10 @@ smsRouter.post(
     if (recipients.length === 0) {
       return res.status(400).json({
         error: invalidCount > 0
-          ? "No members in the selected audience have a valid phone number."
-          : "No members with a phone number match the selected audience.",
+          ? "The selected members do not have a valid phone number."
+          : isSelected
+            ? "The selected members do not have a phone number."
+            : "No members with a phone number match the selected audience.",
       });
     }
 
@@ -150,7 +188,7 @@ smsRouter.post(
     const broadcast = await SmsBroadcast.create({
       senderUserId: req.user!.id,
       senderName: req.user!.username,
-      audience: parsed.data.audience,
+      audience: isSelected ? "selected" : parsed.data.audience!,
       message: parsed.data.message,
       recipientCount: recipients.length + invalidCount,
       deliveredCount,
