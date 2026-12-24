@@ -92,9 +92,10 @@ describe("sms & email broadcast RBAC and delivery", () => {
       .send({ audience: "all", message: "Midweek prayer tonight" });
 
     expect(sendRes.status).toBe(201);
-    expect(sendRes.body.broadcast.status).toBe("sent");
-    expect(sendRes.body.broadcast.deliveredCount).toBe(2);
+    expect(sendRes.body.broadcast.status).toBe("queued");
+    expect(sendRes.body.broadcast.deliveredCount).toBe(0);
     expect(sendRes.body.broadcast.providerBatchId).toBe("batch-123");
+    expect(sendRes.body.broadcast.providerMessageIds).toEqual(["batch-123"]);
     expect(sendRes.body.balance).toBe(450);
 
     const smsCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/sms/send"));
@@ -106,8 +107,10 @@ describe("sms & email broadcast RBAC and delivery", () => {
     expect(statusRes.status).toBe(200);
     expect(statusRes.body.configured).toBe(true);
     expect(statusRes.body.history).toHaveLength(1);
-    expect(statusRes.body.stats.sent).toBe(2);
-    expect(statusRes.body.stats.successRate).toBe(100);
+    expect(statusRes.body.history[0].status).toBe("queued");
+    expect(statusRes.body.stats.sent).toBe(0);
+    expect(statusRes.body.stats.pending).toBe(2);
+    expect(statusRes.body.stats.successRate).toBe(0);
   });
 
   it("sends SMS to one selected member when memberIds is given", async () => {
@@ -133,7 +136,9 @@ describe("sms & email broadcast RBAC and delivery", () => {
 
     expect(res.status).toBe(201);
     expect(res.body.broadcast.audience).toBe("selected");
-    expect(res.body.broadcast.deliveredCount).toBe(1);
+    expect(res.body.broadcast.status).toBe("queued");
+    expect(res.body.broadcast.deliveredCount).toBe(0);
+    expect(res.body.broadcast.providerMessageIds).toEqual(["one-batch"]);
 
     const smsCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/sms/send"));
     expect(smsCall).toBeDefined();
@@ -141,6 +146,98 @@ describe("sms & email broadcast RBAC and delivery", () => {
     expect(sentBody.recipients).toEqual(["+233244777777"]);
     expect(sentBody.recipients).not.toContain("+233244888888");
     expect(String(two._id)).not.toBe(String(one._id));
+  });
+
+  it("updates broadcast status from Arkesel delivery reports", async () => {
+    env.ARKESEL_API_KEY = "test-arkesel-key";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("balance-details")) {
+        return new Response(JSON.stringify({ status: "success", data: { sms_balance: "450" } }), { status: 200 });
+      }
+      if (url.includes("message-reports")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { msg_ids: string[] };
+        const data: Record<string, { status: string }> = {};
+        for (const id of body.msg_ids) {
+          if (id === "m1") data[id] = { status: "DELIVERED" };
+          else if (id === "m2") data[id] = { status: "SUBMITTED" };
+          else if (id === "m3") data[id] = { status: "NOT_DELIVERED" };
+        }
+        return new Response(JSON.stringify({ status: "success", data }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          status: "success",
+          data: [
+            { id: "m1", recipient: "+233244000001" },
+            { id: "m2", recipient: "+233244000002" },
+            { id: "m3", recipient: "+233244000003" },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const { token } = await createUser("smsadmin5", "admin");
+    await Member.create([
+      { firstName: "A", lastName: "One", family: "SHALOM", ageGroup: "adult", phoneNumber: "0244000001" },
+      { firstName: "B", lastName: "Two", family: "SHALOM", ageGroup: "adult", phoneNumber: "0244000002" },
+      { firstName: "C", lastName: "Three", family: "SHALOM", ageGroup: "adult", phoneNumber: "0244000003" },
+    ]);
+
+    const sendRes = await request(app)
+      .post("/api/sms/send")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ audience: "all", message: "Delivery check" });
+    expect(sendRes.status).toBe(201);
+    expect(sendRes.body.broadcast.status).toBe("queued");
+    expect(sendRes.body.broadcast.providerMessageIds).toEqual(["m1", "m2", "m3"]);
+
+    const statusRes = await request(app).get("/api/sms/status").set("Authorization", `Bearer ${token}`);
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.history[0].status).toBe("partial");
+    expect(statusRes.body.history[0].deliveredCount).toBe(1);
+    expect(statusRes.body.history[0].failedCount).toBe(1);
+    expect(statusRes.body.stats.sent).toBe(1);
+    expect(statusRes.body.stats.pending).toBe(1);
+    expect(statusRes.body.stats.failed).toBe(1);
+  });
+
+  it("marks a broadcast delivered only when Arkesel says DELIVERED", async () => {
+    env.ARKESEL_API_KEY = "test-arkesel-key";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("balance-details")) {
+        return new Response(JSON.stringify({ status: "success", data: { sms_balance: "450" } }), { status: 200 });
+      }
+      if (url.includes("message-reports")) {
+        return new Response(
+          JSON.stringify({ status: "success", data: { "all-ok": { status: "DELIVERED" } } }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ status: "success", data: [{ id: "all-ok", recipient: "+233244000009" }] }),
+        { status: 200 },
+      );
+    });
+
+    const { token } = await createUser("smsadmin6", "admin");
+    await Member.create({
+      firstName: "Ok", lastName: "Member", family: "JIREH", ageGroup: "adult", phoneNumber: "0244000009",
+    });
+
+    await request(app)
+      .post("/api/sms/send")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ audience: "all", message: "All good" });
+
+    const statusRes = await request(app).get("/api/sms/status").set("Authorization", `Bearer ${token}`);
+    expect(statusRes.body.history[0].status).toBe("delivered");
+    expect(statusRes.body.history[0].deliveredCount).toBe(1);
+    expect(statusRes.body.history[0].failedCount).toBe(0);
+    expect(statusRes.body.stats.sent).toBe(1);
+    expect(statusRes.body.stats.successRate).toBe(100);
   });
 
   it("denies a family_head selecting a member outside their family", async () => {
@@ -203,7 +300,8 @@ describe("sms & email broadcast RBAC and delivery", () => {
       .set("Authorization", `Bearer ${fhToken}`)
       .send({ audience: "SHALOM", message: "Shalom meeting" });
     expect(ownOk.status).toBe(201);
-    expect(ownOk.body.broadcast.deliveredCount).toBe(1);
+    expect(ownOk.body.broadcast.status).toBe("queued");
+    expect(ownOk.body.broadcast.deliveredCount).toBe(0);
 
     await request(app)
       .post("/api/sms/send")
