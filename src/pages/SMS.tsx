@@ -13,8 +13,9 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Coins, Send, RefreshCw, History, MessageSquarePlus, CheckCircle2, Clock, MessageSquare, Users, Mail, AlertTriangle,
+  Coins, Send, RefreshCw, History, MessageSquarePlus, CheckCircle2, Clock, MessageSquare, Users, Mail, AlertTriangle, Search,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { ScopeContext } from "@/lib/scope";
@@ -93,6 +94,9 @@ export default function SMS() {
   const [composeOpen, setComposeOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [audience, setAudience] = useState<string>("all");
+  const [composeMode, setComposeMode] = useState<"audience" | "selected">("audience");
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [memberSearch, setMemberSearch] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -170,6 +174,36 @@ export default function SMS() {
     return list.filter((m) => m.family === audience);
   }, [activeMembers, audience]);
 
+  const selectedRecipients = useMemo(
+    () => activeMembers.filter((m) => selectedMemberIds.includes(m._id) && Boolean(m.phoneNumber?.trim())),
+    [activeMembers, selectedMemberIds],
+  );
+
+  const selectableMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    return activeMembers
+      .filter((m) => Boolean(m.phoneNumber?.trim()))
+      .filter((m) => !scopedFamily || m.family === scopedFamily)
+      .filter((m) => {
+        if (!q) return true;
+        const name = `${m.firstName} ${m.lastName}`.toLowerCase();
+        return name.includes(q) || (m.phoneNumber ?? "").toLowerCase().includes(q);
+      })
+      .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`));
+  }, [activeMembers, scopedFamily, memberSearch]);
+
+  const composeRecipientCount = composeMode === "selected" ? selectedRecipients.length : recipients.length;
+
+  const toggleMember = (id: string, checked: boolean) => {
+    setSelectedMemberIds((prev) => (checked ? [...prev, id] : prev.filter((x) => x !== id)));
+  };
+
+  const resetCompose = () => {
+    setComposeMode("audience");
+    setSelectedMemberIds([]);
+    setMemberSearch("");
+  };
+
   const emailRecipients = useMemo(() => {
     const list = activeMembers.filter((m) => Boolean(m.email?.trim()));
     if (emailAudience === "all") return list;
@@ -185,18 +219,28 @@ export default function SMS() {
       toast({ title: "Message required", description: "Type a message before sending." });
       return;
     }
-    if (recipients.length === 0) {
-      toast({ title: "No recipients", description: "No members with phone numbers match the selected audience." });
+    const isSelectedMode = composeMode === "selected";
+    const chosen = isSelectedMode ? selectedRecipients : recipients;
+    if (chosen.length === 0) {
+      toast({
+        title: "No recipients",
+        description: isSelectedMode
+          ? "Select at least one member with a phone number."
+          : "No members with phone numbers match the selected audience.",
+      });
       return;
     }
     setSending(true);
     try {
-      const res = await api.post<{ broadcast: SmsItem; balance: number | null }>("/sms/send", {
-        audience,
-        message: message.trim(),
-      });
+      const res = await api.post<{ broadcast: SmsItem; balance: number | null }>(
+        "/sms/send",
+        isSelectedMode
+          ? { memberIds: chosen.map((m) => m._id), message: message.trim() }
+          : { audience, message: message.trim() },
+      );
       setMessage("");
       setComposeOpen(false);
+      resetCompose();
       await loadStatus(false);
       toast({
         title: res.broadcast.sandbox ? "SMS sent (Sandbox mode)" : "SMS broadcast sent",
@@ -349,7 +393,7 @@ export default function SMS() {
               <Button variant="secondary" onClick={() => setHistoryOpen(true)}>
                 <History className="h-4 w-4 mr-2" /> View Messages
               </Button>
-              <Dialog open={composeOpen} onOpenChange={setComposeOpen}>
+              <Dialog open={composeOpen} onOpenChange={(open) => { setComposeOpen(open); if (!open) resetCompose(); }}>
                 <DialogTrigger asChild>
                   <Button className="bg-emerald-600 hover:bg-emerald-700 text-white">
                     <MessageSquarePlus className="h-4 w-4 mr-2" /> Compose SMS
@@ -359,26 +403,86 @@ export default function SMS() {
                   <DialogHeader>
                     <DialogTitle>Compose SMS</DialogTitle>
                     <DialogDescription>
-                      Send an SMS broadcast via Arkesel. Each 160-character segment per recipient uses 1 credit.
+                      Send an SMS to a group, or pick one or more individual members. Each 160-character segment per recipient uses 1 credit.
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-4">
                     <div className="space-y-2">
-                      <Label>Audience</Label>
-                      <Select value={audience} onValueChange={setAudience} disabled={Boolean(scopedFamily)}>
+                      <Label>Send to</Label>
+                      <Select value={composeMode} onValueChange={(v) => setComposeMode(v as "audience" | "selected")}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          {!scopedFamily && (
-                            <SelectItem value="all">
-                              All members ({activeMembers.filter((m) => Boolean(m.phoneNumber?.trim())).length})
-                            </SelectItem>
-                          )}
-                          {audienceOptions.map((f) => (
-                            <SelectItem key={f} value={f}>{f}</SelectItem>
-                          ))}
+                          <SelectItem value="audience">Group</SelectItem>
+                          <SelectItem value="selected">Selected members</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
+                    {composeMode === "audience" ? (
+                      <div className="space-y-2">
+                        <Label>Audience</Label>
+                        <Select value={audience} onValueChange={setAudience} disabled={Boolean(scopedFamily)}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {!scopedFamily && (
+                              <SelectItem value="all">
+                                All members ({activeMembers.filter((m) => Boolean(m.phoneNumber?.trim())).length})
+                              </SelectItem>
+                            )}
+                            {audienceOptions.map((f) => (
+                              <SelectItem key={f} value={f}>{f}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <Label>Members ({selectedMemberIds.length} selected)</Label>
+                          {selectedMemberIds.length > 0 && (
+                            <button
+                              type="button"
+                              className="text-xs text-muted-foreground underline"
+                              onClick={() => setSelectedMemberIds([])}
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        <div className="relative">
+                          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                          <Input
+                            className="pl-8"
+                            placeholder="Search by name or phone…"
+                            value={memberSearch}
+                            onChange={(e) => setMemberSearch(e.target.value)}
+                          />
+                        </div>
+                        <div className="max-h-56 overflow-y-auto rounded-md border divide-y">
+                          {selectableMembers.length === 0 && (
+                            <div className="p-3 text-sm text-muted-foreground">
+                              No members with a phone number found.
+                            </div>
+                          )}
+                          {selectableMembers.map((m) => (
+                            <label key={m._id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-muted/50">
+                              <Checkbox
+                                checked={selectedMemberIds.includes(m._id)}
+                                onCheckedChange={(checked) => toggleMember(m._id, checked === true)}
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="text-sm truncate">{m.firstName} {m.lastName}</div>
+                                <div className="text-xs text-muted-foreground truncate">
+                                  {m.phoneNumber}{m.family ? ` · ${m.family}` : ""}
+                                </div>
+                              </div>
+                            </label>
+                          ))}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          Select one member for a single SMS, or select several.
+                        </div>
+                      </div>
+                    )}
                     <div className="space-y-2">
                       <Label>Message</Label>
                       <Textarea
@@ -391,7 +495,7 @@ export default function SMS() {
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <span>{message.length}/480 chars · ~{Math.max(1, Math.ceil(message.length / 160))} segment(s)</span>
                         <span className="flex items-center gap-1">
-                          <Users className="h-3 w-3" /> {recipients.length} recipients
+                          <Users className="h-3 w-3" /> {composeRecipientCount} recipient(s)
                         </span>
                       </div>
                     </div>
@@ -523,7 +627,7 @@ export default function SMS() {
                 </div>
                 <div className="text-sm">{h.message}</div>
                 <div className="text-xs text-muted-foreground">
-                  {h.audience === "all" ? "All members" : h.audience} · {h.deliveredCount}/{h.recipientCount} delivered · {h.segments} seg(s) · by {h.senderName}
+                  {h.audience === "all" ? "All members" : h.audience === "selected" ? "Selected members" : h.audience} · {h.deliveredCount}/{h.recipientCount} delivered · {h.segments} seg(s) · by {h.senderName}
                 </div>
                 {h.errorMessage && (
                   <div className="text-xs text-rose-600">{h.errorMessage}</div>
